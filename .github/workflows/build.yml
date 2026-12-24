@@ -29,6 +29,9 @@ jobs:
           set -euxo pipefail
           mkdir project
           unzip -q ModeratorAssistant-GitHub-ready.zip -d project
+          echo '--- MODERATION SCREEN SOURCE FOR SCROLLBAR PATCH ---'
+          sed -n '1,420p' project/src/main/java/ru/mixergrief/moderatorassistant/ModerationScreen.java
+          echo '--- END MODERATION SCREEN SOURCE ---'
           sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
           python3 - <<'PY'
           from pathlib import Path
