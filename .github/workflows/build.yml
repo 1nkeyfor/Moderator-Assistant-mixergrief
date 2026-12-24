@@ -289,7 +289,7 @@ jobs:
           # Permit manual entries, but keep preview/confirmation mandatory.
           source = screen.read_text(encoding="utf-8")
           # Use the moderator's own short reason after the rule number, not the rule heading.
-          reason_pattern = re.compile(r'(?m)^(\\s*)String reason = .*rule\\.punishmentReason\\(\\).*; """        if (p.manual() || !p.hasRange() || (!p.isBan() && !p.isMute())) {
+          reason_pattern = re.compile(r'(?m)^(\s*)String reason = .*rule\.punishmentReason\(\).*; """        if (p.manual() || !p.hasRange() || (!p.isBan() && !p.isMute())) {
                       status = "Для этого пункта нужно ручное решение администрации. Команда не отправлена.";
                       return;
                   }"""
@@ -456,7 +456,7 @@ jobs:
 )
           def moderator_reason(match):
               indent = match.group(1)
-              return (indent + 'if (extra.isBlank()) { status = "Укажи краткую причину наказания."; return; }\\n'
+              return (indent + 'if (extra.isBlank()) { status = "Укажи краткую причину наказания."; return; }\n'
                       + indent + 'String reason = rule.id() + " - " + extra;')
           source, reason_count = reason_pattern.subn(moderator_reason, source, count=1)
           if reason_count != 1:
