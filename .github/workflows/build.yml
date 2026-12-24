@@ -52,6 +52,15 @@ jobs:
           (root / "RulesRepository.java").write_text(
               Path("patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
           PY
+      - name: Dump source for punishment UI review
+        run: |
+                    echo "===== SOURCE DUMP ====="
+                    for f in project/src/main/java/ru/mixergrief/moderatorassistant/*.java; do
+                      echo "===== $(basename "$f") ====="
+                      cat "$f"
+                    done
+                    echo "===== RULES JSON ====="
+                    find project/src/main/resources -name rules.json -exec cat {} \;
       - name: Build mod
         working-directory: project
         run: gradle --no-daemon --stacktrace clean build
