@@ -27,22 +27,26 @@ jobs:
           gradle-version: '9.2.1'
 
       - name: Extract project archive
+        shell: bash
         run: |
+          set -euxo pipefail
           mkdir project
           unzip -q ModeratorAssistant-GitHub-ready.zip -d project
           test -f project/build.gradle
           test -f project/settings.gradle
-          # Fabric Loom adds a remapped-mod repository to the project.
-          # Allow project repositories so Gradle does not reject Loom's repository.
-          sed -i 's/RepositoriesMode\.PREFER_SETTINGS/RepositoriesMode.PREFER_PROJECT/g' project/settings.gradle
-          if grep -q 'RepositoriesMode.PREFER_SETTINGS' project/settings.gradle; then
-            echo "Could not update Gradle repositories mode"
+          echo "---- settings.gradle before patch ----"
+          cat project/settings.gradle
+          find project -type f \\( -name 'settings.gradle' -o -name 'settings.gradle.kts' \\) -print -exec sed -i 's/PREFER_SETTINGS/PREFER_PROJECT/g' {} \\;
+          echo "---- settings files after patch ----"
+          grep -R -n 'RepositoriesMode\|PREFER_SETTINGS' project --include='settings.gradle' --include='settings.gradle.kts' || true
+          if grep -R -q 'PREFER_SETTINGS' project --include='settings.gradle' --include='settings.gradle.kts'; then
+            echo "Repository mode patch failed"
             exit 1
           fi
 
       - name: Build mod
         working-directory: project
-        run: gradle --no-daemon clean build
+        run: gradle --no-daemon --stacktrace clean build
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
