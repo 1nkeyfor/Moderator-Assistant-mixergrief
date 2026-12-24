@@ -26,7 +26,7 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
-      - name: Extract project archive
+      - name: Extract project archive and fix screen background
         shell: bash
         run: |
           set -euxo pipefail
@@ -34,15 +34,20 @@ jobs:
           unzip -q ModeratorAssistant-GitHub-ready.zip -d project
           test -f project/build.gradle
           test -f project/settings.gradle
-          echo "---- settings.gradle before patch ----"
-          cat project/settings.gradle
           sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
-          echo "---- settings.gradle after patch ----"
-          cat project/settings.gradle
-          if grep -Eq 'FAIL_ON_PROJECT_REPOS|PREFER_SETTINGS' project/settings.gradle; then
-            echo "Repository mode patch failed"
-            exit 1
-          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("project/src/main/java/ru/mixergrief/moderatorassistant")
+          for name in ("ModerationScreen.java", "HistoryScreen.java", "ConfirmPunishmentScreen.java"):
+              path = root / name
+              source = path.read_text(encoding="utf-8")
+              old = "renderBackground(graphics, mouseX, mouseY, delta);"
+              if old not in source:
+                  raise SystemExit(f"Expected background call not found in {name}")
+              source = source.replace(old, "graphics.fill(0, 0, width, height, 0xC0101018);")
+              path.write_text(source, encoding="utf-8")
+              print(f"Patched {name}: removed per-screen blur call")
+          PY
 
       - name: Build mod
         working-directory: project
@@ -51,6 +56,6 @@ jobs:
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ModeratorAssistant-1.0.0
-          path: project/build/libs/*.jar
+          name: ModeratorAssistant-1.0.1-fixed
+          path: project/build/libs/moderator-assistant-1.0.0.jar
           if-no-files-found: error
