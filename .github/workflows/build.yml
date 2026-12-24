@@ -269,7 +269,7 @@ jobs:
                           punishment["maxSeconds"] = 30 * 86400
                           punishment["manual"] = False
                           punishment["note"] = "30 дней; можно выбрать обычный бан или IP-бан."
-          rules_file.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          rules_file.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
           # Manual decisions may still be issued by the moderator; duration is selectable
           # when a numeric range exists. Permanent /banip has no duration argument.
