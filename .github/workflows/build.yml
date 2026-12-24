@@ -23,7 +23,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Extract project and inspect rules
+      - name: Extract project and fix rule initialization
         shell: bash
         run: |
           set -euxo pipefail
@@ -38,21 +38,21 @@ jobs:
               source = path.read_text(encoding="utf-8")
               source = source.replace("renderBackground(graphics, mouseX, mouseY, delta);", "graphics.fill(0, 0, width, height, 0xC0101018);")
               path.write_text(source, encoding="utf-8")
-          cp = Path("patches/RulesRepository.java")
-          (root / "RulesRepository.java").write_text(cp.read_text(encoding="utf-8"), encoding="utf-8")
-          print("----- RULE ENTRY SOURCE -----")
-          print((root / "RuleEntry.java").read_text(encoding="utf-8"))
-          print("----- RESOURCE FILES -----")
-          for p in Path("project/src/main/resources").rglob("*"):
-              if p.is_file():
-                  print(p)
-          print("----- SCREEN RULE REFERENCES -----")
-          for i,line in enumerate((root / "ModerationScreen.java").read_text(encoding="utf-8").splitlines(),1):
-              if "Rule" in line or "rule" in line:
-                  print(f"{i}: {line}")
-          for p in Path("project/src/main/resources").rglob("rules.json"):
-              print("----- RULES JSON SAMPLE -----")
-              print(p.read_text(encoding="utf-8")[:1500])
+          screen = root / "ModerationScreen.java"
+          source = screen.read_text(encoding="utf-8")
+          old = "private List<RuleEntry> rules = new ArrayList<>(RulesRepository.all());"
+          new = """private static List<RuleEntry> loadRules() {
+              RulesRepository.load();
+              return new ArrayList<>(RulesRepository.all());
+          }
+
+          private List<RuleEntry> rules = loadRules();"""
+          if old not in source:
+              raise SystemExit("Could not find the rule list initializer in ModerationScreen.java")
+          source = source.replace(old, new, 1)
+          screen.write_text(source, encoding="utf-8")
+          print("Patched ModerationScreen: load rule repository before building the visible list")
+          (root / "RulesRepository.java").write_text(Path("patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
           PY
       - name: Build mod
         working-directory: project
@@ -60,6 +60,6 @@ jobs:
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ModeratorAssistant-1.0.2
+          name: ModeratorAssistant-1.0.3
           path: project/build/libs/moderator-assistant-1.0.0.jar
           if-no-files-found: error
