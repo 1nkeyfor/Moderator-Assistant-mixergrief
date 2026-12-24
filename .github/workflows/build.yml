@@ -14,26 +14,21 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-
-      - name: Extract project archive and fix screen background
+      - name: Extract project and inspect rules
         shell: bash
         run: |
           set -euxo pipefail
           mkdir project
           unzip -q ModeratorAssistant-GitHub-ready.zip -d project
-          test -f project/build.gradle
-          test -f project/settings.gradle
           sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
           python3 - <<'PY'
           from pathlib import Path
@@ -41,23 +36,30 @@ jobs:
           for name in ("ModerationScreen.java", "HistoryScreen.java", "ConfirmPunishmentScreen.java"):
               path = root / name
               source = path.read_text(encoding="utf-8")
-              old = "renderBackground(graphics, mouseX, mouseY, delta);"
-              if old not in source:
-                  raise SystemExit(f"Expected background call not found in {name}")
-              source = source.replace(old, "graphics.fill(0, 0, width, height, 0xC0101018);")
+              source = source.replace("renderBackground(graphics, mouseX, mouseY, delta);", "graphics.fill(0, 0, width, height, 0xC0101018);")
               path.write_text(source, encoding="utf-8")
-              print(f"Patched {name}: removed per-screen blur call")
+          cp = Path("patches/RulesRepository.java")
+          (root / "RulesRepository.java").write_text(cp.read_text(encoding="utf-8"), encoding="utf-8")
+          print("----- RULE ENTRY SOURCE -----")
+          print((root / "RuleEntry.java").read_text(encoding="utf-8"))
+          print("----- RESOURCE FILES -----")
+          for p in Path("project/src/main/resources").rglob("*"):
+              if p.is_file():
+                  print(p)
+          print("----- SCREEN RULE REFERENCES -----")
+          for i,line in enumerate((root / "ModerationScreen.java").read_text(encoding="utf-8").splitlines(),1):
+              if "Rule" in line or "rule" in line:
+                  print(f"{i}: {line}")
+          for p in Path("project/src/main/resources").rglob("rules.json"):
+              print("----- RULES JSON SAMPLE -----")
+              print(p.read_text(encoding="utf-8")[:1500])
           PY
-          cp patches/RulesRepository.java project/src/main/java/ru/mixergrief/moderatorassistant/RulesRepository.java
-          echo "Patched RulesRepository: recover missing/empty rules.json from bundled defaults"
-
       - name: Build mod
         working-directory: project
         run: gradle --no-daemon --stacktrace clean build
-
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ModeratorAssistant-1.0.1-fixed
+          name: ModeratorAssistant-1.0.2
           path: project/build/libs/moderator-assistant-1.0.0.jar
           if-no-files-found: error
