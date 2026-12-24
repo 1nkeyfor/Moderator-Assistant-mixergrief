@@ -34,13 +34,12 @@ jobs:
           unzip -q ModeratorAssistant-GitHub-ready.zip -d project
           test -f project/build.gradle
           test -f project/settings.gradle
-          echo "---- repository mode occurrences before patch ----"
-          grep -R -n 'PREFER_SETTINGS\|RepositoriesMode' project --include='*.gradle' --include='*.gradle.kts' || true
-          find project -type f \( -name '*.gradle' -o -name '*.gradle.kts' \) -print0 | xargs -0 -r sed -i 's/PREFER_SETTINGS/PREFER_PROJECT/g'
+          echo "---- settings.gradle before patch ----"
+          cat project/settings.gradle
+          sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
           echo "---- settings.gradle after patch ----"
           cat project/settings.gradle
-          echo "---- remaining PREFER_SETTINGS occurrences ----"
-          if grep -R -n 'PREFER_SETTINGS' project --include='*.gradle' --include='*.gradle.kts'; then
+          if grep -Eq 'FAIL_ON_PROJECT_REPOS|PREFER_SETTINGS' project/settings.gradle; then
             echo "Repository mode patch failed"
             exit 1
           fi
