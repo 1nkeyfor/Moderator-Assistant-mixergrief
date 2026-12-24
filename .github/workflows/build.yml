@@ -372,21 +372,21 @@ jobs:
               }
 
               @Override
-              public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-                  if (draggingRuleScrollbar && button == 0) {
-                      updateRuleScrollFromMouse(mouseY);
+              public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dragX, double dragY) {
+                  if (draggingRuleScrollbar && event.button() == 0) {
+                      updateRuleScrollFromMouse(event.y());
                       return true;
                   }
-                  return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+                  return super.mouseDragged(event, dragX, dragY);
               }
 
               @Override
-              public boolean mouseReleased(double mouseX, double mouseY, int button) {
-                  if (button == 0 && draggingRuleScrollbar) {
+              public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+                  if (event.button() == 0 && draggingRuleScrollbar) {
                       draggingRuleScrollbar = false;
                       return true;
                   }
-                  return super.mouseReleased(mouseX, mouseY, button);
+                  return super.mouseReleased(event);
               }
 
               @Override
