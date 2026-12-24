@@ -288,6 +288,179 @@ jobs:
 
           # Permit manual entries, but keep preview/confirmation mandatory.
           source = screen.read_text(encoding="utf-8")
+          # Use the moderator's own short reason after the rule number, not the rule heading.
+          reason_pattern = re.compile(r'(?m)^(\\s*)String reason = .*rule\\.punishmentReason\\(\\).*; """        if (p.manual() || !p.hasRange() || (!p.isBan() && !p.isMute())) {
+                      status = "Для этого пункта нужно ручное решение администрации. Команда не отправлена.";
+                      return;
+                  }"""
+          new_manual = """        if (!p.isBan() && !p.isMute() && !p.isBanIp()) {
+                      status = "Для этого пункта нет поддерживаемого типа наказания.";
+                      return;
+                  }"""
+          if old_manual not in source:
+              raise SystemExit("manual punishment guard not found")
+          source = source.replace(old_manual, new_manual, 1)
+          old_command = """        String duration = DurationFormatter.format(selectedSeconds);
+                  String command = (p.isBan() ? "ban " : "tempmute ") + nick + " " + duration + " " + reason;
+                  Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick,
+                          p.isBan() ? "BAN" : "MUTE", rule.id(), duration, reason, command));"""
+          new_command = """        String duration = p.hasRange() ? DurationFormatter.format(selectedSeconds) : "по решению администрации";
+                  String command = p.isBanIp() ? "banip " + nick + (p.hasRange() ? " " + duration : "") + " " + reason : (p.isBan() ? "ban " : "tempmute ") + nick + (p.hasRange() ? " " + duration : "") + " " + reason;
+                  String type = p.isBanIp() ? "IP-БАН" : (p.isBan() ? "BAN" : "MUTE");
+                  Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick, type, rule.id(), duration, reason, command));"""
+          if old_command not in source:
+              raise SystemExit("punishment command builder not found")
+          source = source.replace(old_command, new_command, 1)
+          source = source.replace('(p.isBan() ? "БАН" : "МУТ")',
+                                  '(p.isBanIp() ? "IP-БАН" : (p.isBan() ? "БАН" : "МУТ"))')
+          # Add a visible draggable scrollbar to the rules list.
+          if "private boolean draggingRuleScrollbar;" not in source:
+              field_anchor = "    private int listOffset = 0;"
+              if field_anchor not in source:
+                  raise SystemExit("actual listOffset field not found")
+              source = source.replace(field_anchor, field_anchor + "\n    private boolean draggingRuleScrollbar;", 1)
+
+          draw_anchor = "        super.render(graphics, mouseX, mouseY, delta);"
+          if draw_anchor not in source:
+              raise SystemExit("actual render tail not found")
+          scrollbar_draw = """        int scrollbarX = left + 189;
+                  int scrollbarHeight = listBottom - listTop;
+                  int maxRuleOffset = Math.max(0, filtered.size() - visibleRows);
+                  graphics.fill(scrollbarX, listTop, scrollbarX + 4, listBottom, 0xFF303030);
+                  if (maxRuleOffset > 0) {
+                      int thumbHeight = Math.max(18, scrollbarHeight * visibleRows / filtered.size());
+                      int thumbTravel = scrollbarHeight - thumbHeight;
+                      int thumbY = listTop + (int)((long) thumbTravel * listOffset / maxRuleOffset);
+                      graphics.fill(scrollbarX, thumbY, scrollbarX + 4, thumbY + thumbHeight, 0xFFFFCC55);
+                  } else {
+                      graphics.fill(scrollbarX, listTop, scrollbarX + 4, listBottom, 0xFF777777);
+                  }
+                  super.render(graphics, mouseX, mouseY, delta);"""
+          source = source.replace(draw_anchor, scrollbar_draw, 1)
+
+          click_anchor = """        int listBottom = height - 54;
+                  if (event.button() == 0 && mouseX >= left && mouseX <= left + 190 && mouseY >= listTop && mouseY < listBottom) {"""
+          click_replacement = """        int listBottom = height - 54;
+                  int visibleRowsForBar = Math.max(1, (listBottom - listTop) / 25);
+                  int maxOffsetForBar = Math.max(0, filtered.size() - visibleRowsForBar);
+                  int trackX = left + 189;
+                  if (event.button() == 0 && maxOffsetForBar > 0 && mouseX >= trackX - 2 && mouseX <= trackX + 7
+                          && mouseY >= listTop && mouseY < listBottom) {
+                      draggingRuleScrollbar = true;
+                      updateRuleScrollFromMouse(mouseY);
+                      return true;
+                  }
+                  if (event.button() == 0 && mouseX >= left && mouseX <= left + 186 && mouseY >= listTop && mouseY < listBottom) {"""
+          if click_anchor not in source:
+              raise SystemExit("actual mouseClicked list hitbox not found")
+          source = source.replace(click_anchor, click_replacement, 1)
+
+          helper_anchor = """    @Override
+              public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {"""
+          if helper_anchor not in source:
+              raise SystemExit("actual mouseScrolled method not found")
+          helper = """    private void updateRuleScrollFromMouse(double mouseY) {
+                  int listTop = 76;
+                  int listBottom = height - 54;
+                  int visibleRows = Math.max(1, (listBottom - listTop) / 25);
+                  int maxOffset = Math.max(0, filtered.size() - visibleRows);
+                  if (maxOffset == 0) { listOffset = 0; return; }
+                  int trackHeight = listBottom - listTop;
+                  int thumbHeight = Math.max(18, trackHeight * visibleRows / filtered.size());
+                  int thumbTravel = Math.max(1, trackHeight - thumbHeight);
+                  double ratio = Math.max(0.0, Math.min(1.0, (mouseY - listTop - thumbHeight / 2.0) / thumbTravel));
+                  listOffset = (int)Math.round(ratio * maxOffset);
+              }
+
+              @Override
+              public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dragX, double dragY) {
+                  if (draggingRuleScrollbar && event.button() == 0) {
+                      updateRuleScrollFromMouse(event.y());
+                      return true;
+                  }
+                  return super.mouseDragged(event, dragX, dragY);
+              }
+
+              @Override
+              public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+                  if (event.button() == 0 && draggingRuleScrollbar) {
+                      draggingRuleScrollbar = false;
+                      return true;
+                  }
+                  return super.mouseReleased(event);
+              }
+
+              @Override
+              public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {"""
+          source = source.replace(helper_anchor, helper, 1)
+
+          screen.write_text(source, encoding="utf-8")
+
+          formatter = root / "DurationFormatter.java"
+          formatter.write_text("""package ru.mixergrief.moderatorassistant;
+
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.TreeSet;
+
+          public final class DurationFormatter {
+              private DurationFormatter() {}
+
+              public static String format(long seconds) {
+                  if (seconds <= 0) return "0s";
+                  if (seconds % 86400 == 0) return (seconds / 86400) + "d";
+                  if (seconds % 3600 == 0) return (seconds / 3600) + "h";
+                  if (seconds % 60 == 0) return (seconds / 60) + "m";
+                  return seconds + "s";
+              }
+
+              public static List<Long> options(Punishment punishment) {
+                  if (punishment == null || !punishment.hasRange()) return List.of();
+                  long min = punishment.minSeconds();
+                  long max = punishment.maxSeconds();
+                  TreeSet<Long> values = new TreeSet<>();
+                  long[] presets = {
+                      10L*60, 30L*60, 60L*60, 90L*60, 120L*60, 180L*60,
+                      240L*60, 360L*60, 480L*60, 720L*60,
+                      1L*86400, 2L*86400, 3L*86400, 5L*86400, 7L*86400,
+                      10L*86400, 14L*86400, 20L*86400, 25L*86400, 30L*86400
+                  };
+                  for (long value : presets) if (value >= min && value <= max) values.add(value);
+                  values.add(min);
+                  values.add(max);
+                  return List.copyOf(new ArrayList<>(values));
+              }
+          }
+          """.lstrip())
+
+          # Ensure rule repository fallback remains active.
+          (root / "RulesRepository.java").write_text(
+              Path("patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
+          PY
+      - name: Build mod
+        working-directory: project
+        run: gradle --no-daemon --stacktrace clean build
+      - name: Verify packaged rules and classes
+        run: |
+          set -euxo pipefail
+          JAR=project/build/libs/moderator-assistant-1.0.0.jar
+          jar tf "$JAR" | grep -Fx rules.json
+          javap -classpath "$JAR" -p ru.mixergrief.moderatorassistant.ModerationScreen >/dev/null
+          unzip -p "$JAR" rules.json | grep -q '"id": "10.3"'
+      - name: Upload JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModeratorAssistant-1.0.8
+          path: project/build/libs/moderator-assistant-1.0.0.jar
+          if-no-files-found: error
+)
+          def moderator_reason(match):
+              indent = match.group(1)
+              return (indent + 'if (extra.isBlank()) { status = "Укажи краткую причину наказания."; return; }\\n'
+                      + indent + 'String reason = rule.id() + " - " + extra;')
+          source, reason_count = reason_pattern.subn(moderator_reason, source, count=1)
+          if reason_count != 1:
+              raise SystemExit("moderator short-reason builder not found")
           old_manual = """        if (p.manual() || !p.hasRange() || (!p.isBan() && !p.isMute())) {
                       status = "Для этого пункта нужно ручное решение администрации. Команда не отправлена.";
                       return;
