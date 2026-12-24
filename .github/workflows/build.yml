@@ -259,6 +259,16 @@ jobs:
                           "type":"BANIP", "minSeconds":0, "maxSeconds":0,
                           "manual":True, "note":"IP-блокировка по решению старшей администрации. Команда /banip."
                       })
+
+          # Rule 3.12: expose both 30-day account and IP bans as selectable actions.
+          for rule in rules:
+              if rule["id"] == "3.12":
+                  for punishment in rule.setdefault("punishments", []):
+                      if punishment.get("type") in ("BAN", "BANIP"):
+                          punishment["minSeconds"] = 30 * 86400
+                          punishment["maxSeconds"] = 30 * 86400
+                          punishment["manual"] = False
+                          punishment["note"] = "30 дней; можно выбрать обычный бан или IP-бан."
           rules_file.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
 
           # Manual decisions may still be issued by the moderator; duration is selectable
@@ -271,7 +281,7 @@ jobs:
               public boolean isMute() { return "MUTE".equalsIgnoreCase(type); }
               public boolean isBanIp() { return "BANIP".equalsIgnoreCase(type) || "IPBAN".equalsIgnoreCase(type); }
               public boolean hasRange() {
-                  return !isBanIp() && minSeconds > 0 && (maxSeconds == 0 || maxSeconds >= minSeconds);
+                  return minSeconds > 0 && (maxSeconds == 0 || maxSeconds >= minSeconds);
               }
           }
           """.lstrip())
@@ -293,8 +303,8 @@ jobs:
                   String command = (p.isBan() ? "ban " : "tempmute ") + nick + " " + duration + " " + reason;
                   Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick,
                           p.isBan() ? "BAN" : "MUTE", rule.id(), duration, reason, command));"""
-          new_command = """        String duration = p.isBanIp() ? "навсегда" : (p.hasRange() ? DurationFormatter.format(selectedSeconds) : "по решению администрации");
-                  String command = p.isBanIp() ? "banip " + nick + " " + reason : (p.isBan() ? "ban " : "tempmute ") + nick + (p.hasRange() ? " " + duration : "") + " " + reason;
+          new_command = """        String duration = p.hasRange() ? DurationFormatter.format(selectedSeconds) : "по решению администрации";
+                  String command = p.isBanIp() ? "banip " + nick + (p.hasRange() ? " " + duration : "") + " " + reason : (p.isBan() ? "ban " : "tempmute ") + nick + (p.hasRange() ? " " + duration : "") + " " + reason;
                   String type = p.isBanIp() ? "IP-БАН" : (p.isBan() ? "BAN" : "MUTE");
                   Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick, type, rule.id(), duration, reason, command));"""
           if old_command not in source:
@@ -358,6 +368,6 @@ jobs:
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ModeratorAssistant-1.0.6
+          name: ModeratorAssistant-1.0.8
           path: project/build/libs/moderator-assistant-1.0.0.jar
           if-no-files-found: error
