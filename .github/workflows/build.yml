@@ -45,8 +45,8 @@ jobs:
               if count: print(f"Kept opaque GUI colors in {path.name}")
 
           # Full numbered rule index from the current official project rules.
-          resources = Path("project/src/main/resources")
-          candidates = list(resources.rglob("rules.json"))
+          resources = Path("project")
+          candidates = [p for p in resources.rglob("rules.json") if "build" not in p.parts]
           if not candidates:
               raise SystemExit("rules.json resource not found")
           rules_file = candidates[0]
@@ -255,7 +255,7 @@ jobs:
                   return List.copyOf(new ArrayList<>(values));
               }
           }
-          """.replace(/^          /gm, ""))
+          """.lstrip())
 
           # Ensure rule repository fallback remains active.
           (root / "RulesRepository.java").write_text(
