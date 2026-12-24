@@ -29,9 +29,6 @@ jobs:
           set -euxo pipefail
           mkdir project
           unzip -q ModeratorAssistant-GitHub-ready.zip -d project
-          echo '--- MODERATION SCREEN SOURCE FOR SCROLLBAR PATCH ---'
-          sed -n '1,420p' project/src/main/java/ru/mixergrief/moderatorassistant/ModerationScreen.java
-          echo '--- END MODERATION SCREEN SOURCE ---'
           sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
           python3 - <<'PY'
           from pathlib import Path
@@ -315,70 +312,72 @@ jobs:
           source = source.replace(old_command, new_command, 1)
           source = source.replace('(p.isBan() ? "БАН" : "МУТ")',
                                   '(p.isBanIp() ? "IP-БАН" : (p.isBan() ? "БАН" : "МУТ"))')
-          # Add a draggable scrollbar to the rules list (mouse wheel remains supported).
-          print('--- MODERATION SCREEN SOURCE BEGIN ---')
-          print(source)
-          print('--- MODERATION SCREEN SOURCE END ---')
+          # Add a visible draggable scrollbar to the rules list.
           if "private boolean draggingRuleScrollbar;" not in source:
-              field_anchor = "    private int listOffset;"
+              field_anchor = "    private int listOffset = 0;"
               if field_anchor not in source:
-                  raise SystemExit("rules list offset field not found")
+                  raise SystemExit("actual listOffset field not found")
               source = source.replace(field_anchor, field_anchor + "\n    private boolean draggingRuleScrollbar;", 1)
 
-          render_anchor = "        super.render(graphics, mouseX, mouseY, delta);"
-          render_pos = source.rfind(render_anchor)
-          if render_pos < 0:
-              raise SystemExit("screen render tail not found for scrollbar")
-          scrollbar_draw = """        int visibleRuleRows = Math.max(1, (this.height - 130) / 25);
-                  int maxRuleOffset = Math.max(0, filtered.size() - visibleRuleRows);
+          draw_anchor = "        super.render(graphics, mouseX, mouseY, delta);"
+          if draw_anchor not in source:
+              raise SystemExit("actual render tail not found")
+          scrollbar_draw = """        int scrollbarX = left + 189;
+                  int scrollbarHeight = listBottom - listTop;
+                  int maxRuleOffset = Math.max(0, filtered.size() - visibleRows);
+                  graphics.fill(scrollbarX, listTop, scrollbarX + 4, listBottom, 0xFF303030);
                   if (maxRuleOffset > 0) {
-                      int trackX = this.width / 2 - 224 + 190;
-                      int trackY = 76;
-                      int trackHeight = Math.max(1, this.height - 130);
-                      int thumbHeight = Math.max(18, trackHeight * visibleRuleRows / filtered.size());
-                      int thumbTravel = Math.max(1, trackHeight - thumbHeight);
-                      int thumbY = trackY + thumbTravel * listOffset / maxRuleOffset;
-                      graphics.fill(trackX, trackY, trackX + 4, trackY + trackHeight, 0xFF404040);
-                      graphics.fill(trackX, thumbY, trackX + 4, thumbY + thumbHeight, 0xFFE0E0E0);
+                      int thumbHeight = Math.max(18, scrollbarHeight * visibleRows / filtered.size());
+                      int thumbTravel = scrollbarHeight - thumbHeight;
+                      int thumbY = listTop + (int)((long) thumbTravel * listOffset / maxRuleOffset);
+                      graphics.fill(scrollbarX, thumbY, scrollbarX + 4, thumbY + thumbHeight, 0xFFFFCC55);
+                  } else {
+                      graphics.fill(scrollbarX, listTop, scrollbarX + 4, listBottom, 0xFF777777);
                   }
-                  """
-          source = source[:render_pos] + scrollbar_draw + source[render_pos:]
+                  super.render(graphics, mouseX, mouseY, delta);"""
+          source = source.replace(draw_anchor, scrollbar_draw, 1)
 
-          if "private void updateRuleScrollFromMouse(double mouseY)" not in source:
-              methods = """
-              private void updateRuleScrollFromMouse(double mouseY) {
-                  int visibleRows = Math.max(1, (this.height - 130) / 25);
-                  int maxOffset = Math.max(0, filtered.size() - visibleRows);
-                  if (maxOffset <= 0) { listOffset = 0; return; }
-                  int trackY = 76;
-                  int trackHeight = Math.max(1, this.height - 130);
-                  int thumbHeight = Math.max(18, trackHeight * visibleRows / filtered.size());
-                  int travel = Math.max(1, trackHeight - thumbHeight);
-                  double fraction = (mouseY - trackY - thumbHeight / 2.0) / travel;
-                  listOffset = Math.max(0, Math.min(maxOffset, (int)Math.round(fraction * maxOffset)));
-              }
-
-              @Override
-              public boolean mouseClicked(double mouseX, double mouseY, int button) {
-                  int trackX = this.width / 2 - 224 + 187;
-                  int trackY = 76;
-                  int trackBottom = this.height - 54;
-                  if (button == 0 && mouseX >= trackX && mouseX <= trackX + 10
-                          && mouseY >= trackY && mouseY <= trackBottom) {
+          click_anchor = """        int listBottom = height - 54;
+                  if (event.button() == 0 && mouseX >= left && mouseX <= left + 190 && mouseY >= listTop && mouseY < listBottom) {"""
+          click_replacement = """        int listBottom = height - 54;
+                  int visibleRowsForBar = Math.max(1, (listBottom - listTop) / 25);
+                  int maxOffsetForBar = Math.max(0, filtered.size() - visibleRowsForBar);
+                  int trackX = left + 189;
+                  if (event.button() == 0 && maxOffsetForBar > 0 && mouseX >= trackX - 2 && mouseX <= trackX + 7
+                          && mouseY >= listTop && mouseY < listBottom) {
                       draggingRuleScrollbar = true;
                       updateRuleScrollFromMouse(mouseY);
                       return true;
                   }
-                  return super.mouseClicked(mouseX, mouseY, button);
+                  if (event.button() == 0 && mouseX >= left && mouseX <= left + 186 && mouseY >= listTop && mouseY < listBottom) {"""
+          if click_anchor not in source:
+              raise SystemExit("actual mouseClicked list hitbox not found")
+          source = source.replace(click_anchor, click_replacement, 1)
+
+          helper_anchor = """    @Override
+              public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {"""
+          if helper_anchor not in source:
+              raise SystemExit("actual mouseScrolled method not found")
+          helper = """    private void updateRuleScrollFromMouse(double mouseY) {
+                  int listTop = 76;
+                  int listBottom = height - 54;
+                  int visibleRows = Math.max(1, (listBottom - listTop) / 25);
+                  int maxOffset = Math.max(0, filtered.size() - visibleRows);
+                  if (maxOffset == 0) { listOffset = 0; return; }
+                  int trackHeight = listBottom - listTop;
+                  int thumbHeight = Math.max(18, trackHeight * visibleRows / filtered.size());
+                  int thumbTravel = Math.max(1, trackHeight - thumbHeight);
+                  double ratio = Math.max(0.0, Math.min(1.0, (mouseY - listTop - thumbHeight / 2.0) / thumbTravel));
+                  listOffset = (int)Math.round(ratio * maxOffset);
               }
 
               @Override
-              public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
+              public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
                   if (draggingRuleScrollbar && button == 0) {
                       updateRuleScrollFromMouse(mouseY);
                       return true;
                   }
-                  return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+                  return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
               }
 
               @Override
@@ -389,10 +388,10 @@ jobs:
                   }
                   return super.mouseReleased(mouseX, mouseY, button);
               }
-              """
-              class_end = source.rfind("}")
-              if class_end < 0: raise SystemExit("screen class end not found")
-              source = source[:class_end] + methods + "\n" + source[class_end:]
+
+              @Override
+              public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {"""
+          source = source.replace(helper_anchor, helper, 1)
 
           screen.write_text(source, encoding="utf-8")
 
