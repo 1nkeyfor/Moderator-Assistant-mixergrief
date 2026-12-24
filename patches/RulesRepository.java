@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class RulesRepository {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -27,32 +29,36 @@ public final class RulesRepository {
         try {
             Files.createDirectories(file.getParent());
 
-            List<RuleEntry> loaded = new ArrayList<>();
+            List<RuleEntry> bundled = readBundledRules();
+            bundled.removeIf(RulesRepository::invalidRule);
+            if (bundled.isEmpty()) {
+                throw new IllegalStateException("Встроенная база правил пуста или повреждена");
+            }
+
+            // Start with the complete built-in index. Preserve user edits for matching IDs,
+            // but always add newly introduced official rules missing from an older config.
+            Map<String, RuleEntry> merged = new LinkedHashMap<>();
+            for (RuleEntry rule : bundled) merged.put(rule.id(), rule);
+
             String externalError = "";
             try {
-                loaded = readRules(file);
-                loaded.removeIf(RulesRepository::invalidRule);
+                for (RuleEntry rule : readRules(file)) {
+                    if (!invalidRule(rule)) merged.put(rule.id(), rule);
+                }
             } catch (Exception ex) {
                 externalError = message(ex);
             }
 
-            if (loaded.isEmpty()) {
-                loaded = readBundledRules();
-                loaded.removeIf(RulesRepository::invalidRule);
-                if (loaded.isEmpty()) {
-                    throw new IllegalStateException("Встроенная база правил пуста или повреждена");
-                }
-                try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-                    GSON.toJson(loaded, writer);
-                }
-                if (!externalError.isBlank()) {
-                    System.out.println("[Moderator Assistant] Повреждённый rules.json восстановлен: " + externalError);
-                }
+            rules = new ArrayList<>(merged.values());
+            try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                GSON.toJson(rules, writer);
             }
 
-            rules = new ArrayList<>(loaded);
             loadError = "";
             System.out.println("[Moderator Assistant] Загружено правил: " + rules.size());
+            if (!externalError.isBlank()) {
+                System.out.println("[Moderator Assistant] Старый rules.json восстановлен: " + externalError);
+            }
         } catch (Exception exception) {
             loadError = message(exception);
             System.err.println("[Moderator Assistant] Не удалось загрузить rules.json: " + loadError);
