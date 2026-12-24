@@ -313,6 +313,9 @@ jobs:
           source = source.replace('(p.isBan() ? "БАН" : "МУТ")',
                                   '(p.isBanIp() ? "IP-БАН" : (p.isBan() ? "БАН" : "МУТ"))')
           # Add a draggable scrollbar to the rules list (mouse wheel remains supported).
+          print('--- MODERATION SCREEN SOURCE BEGIN ---')
+          print(source)
+          print('--- MODERATION SCREEN SOURCE END ---')
           if "private boolean draggingRuleScrollbar;" not in source:
               field_anchor = "    private int listOffset;"
               if field_anchor not in source:
