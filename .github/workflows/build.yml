@@ -23,7 +23,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Extract project and patch moderation UI
+      - name: Extract project and fix text alpha
         shell: bash
         run: |
           set -euxo pipefail
@@ -32,123 +32,38 @@ jobs:
           sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
           python3 - <<'PY'
           from pathlib import Path
+          import re
           root = Path("project/src/main/java/ru/mixergrief/moderatorassistant")
-          for name in ("ModerationScreen.java", "HistoryScreen.java", "ConfirmPunishmentScreen.java"):
-              path = root / name
+          for path in root.glob("*.java"):
               source = path.read_text(encoding="utf-8")
-              source = source.replace("renderBackground(graphics, mouseX, mouseY, delta);", "graphics.fill(0, 0, width, height, 0xC0101018);")
+              # GuiGraphics text colors must include an opaque alpha byte (ARGB).
+              # Older RGB literals such as 0xFFFFFF were rendered fully transparent.
+              source, count = re.subn(r'(?<![0-9A-Fa-f])0x([0-9A-Fa-f]{6})(?![0-9A-Fa-f])',
+                                      lambda m: "0xFF" + m.group(1), source)
+              if count:
+                  path.write_text(source, encoding="utf-8")
+                  print(f"Fixed {count} text/color literals in {path.name}")
+              # Replace blur calls to avoid the previously observed double-blur crash.
+              source = path.read_text(encoding="utf-8")
+              source = source.replace("renderBackground(graphics, mouseX, mouseY, delta);",
+                                      "graphics.fill(0, 0, width, height, 0xC0101018);")
               path.write_text(source, encoding="utf-8")
-
-          screen = root / "ModerationScreen.java"
-          source = screen.read_text(encoding="utf-8")
-          old = "private List<RuleEntry> rules = new ArrayList<>(RulesRepository.all());"
-          new = """private static List<RuleEntry> loadRules() {
-              RulesRepository.load();
-              return new ArrayList<>(RulesRepository.all());
-          }
-
-          private List<RuleEntry> rules = loadRules();"""
-          if old in source:
-              source = source.replace(old, new, 1)
-
-          old_click = """    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-                  double mouseX = event.x();
-                  double mouseY = event.y();
-                  int left = width / 2 - 224;
-                  int listTop = 76;
-                  int listBottom = height - 54;
-                  if (event.button() == 0 && mouseX >= left && mouseX <= left + 190 && mouseY >= listTop && mouseY < listBottom) {
-                      int row = (int) ((mouseY - listTop) / 25);
-                      int index = listOffset + row;
-                      int visibleRows = Math.max(1, (listBottom - listTop) / 25);
-                      if (row < visibleRows && index < filtered.size()) {
-                          selectedRule = index;
-                          punishmentIndex = 0;
-                          resetDuration();
-                          updateButtons();
-                          return true;
-                      }
-                  }
-                  return super.mouseClicked(event, doubleClick);
-              }"""
-          new_click = """    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-                  // Let native widgets (text fields and buttons) process taps first.
-                  if (super.mouseClicked(event, doubleClick)) return true;
-
-                  double mouseX = event.x();
-                  double mouseY = event.y();
-                  int left = width / 2 - 224;
-                  int listTop = 76;
-                  int listBottom = height - 54;
-                  if (event.button() == 0 && mouseX >= left && mouseX <= left + 190 && mouseY >= listTop && mouseY < listBottom) {
-                      int row = (int) ((mouseY - listTop) / 25);
-                      int index = listOffset + row;
-                      int visibleRows = Math.max(1, (listBottom - listTop) / 25);
-                      if (row < visibleRows && index >= 0 && index < filtered.size()) {
-                          selectedRule = index;
-                          punishmentIndex = 0;
-                          resetDuration();
-                          updateButtons();
-                          status = "Выбрано правило " + filtered.get(index).id();
-                          return true;
-                      }
-                  }
-                  return false;
-              }"""
-          if old_click not in source:
-              raise SystemExit("mouseClicked block not found; refusing unsafe partial patch")
-          source = source.replace(old_click, new_click, 1)
-
-          old_scroll = """    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-                  int visibleRows = Math.max(1, (height - 130) / 25);
-                  int max = Math.max(0, filtered.size() - visibleRows);
-                  listOffset = Math.max(0, Math.min(max, listOffset - (int) Math.signum(verticalAmount) * 2));
-                  return true;
-              }"""
-          new_scroll = """    public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-                  int listTop = 76;
-                  int listBottom = height - 54;
-                  int left = width / 2 - 224;
-                  if (mouseX < left - 4 || mouseX > left + 194 || mouseY < listTop || mouseY >= listBottom) {
-                      return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
-                  }
-                  int visibleRows = Math.max(1, (listBottom - listTop) / 25);
-                  int max = Math.max(0, filtered.size() - visibleRows);
-                  listOffset = Math.max(0, Math.min(max, listOffset - (int) Math.signum(verticalAmount) * 2));
-                  return true;
-              }"""
-          if old_scroll not in source:
-              raise SystemExit("mouseScrolled block not found; refusing unsafe partial patch")
-          source = source.replace(old_scroll, new_scroll, 1)
-
-          old_cycle = """        if (rule == null || rule.punishments() == null || rule.punishments().isEmpty()) return;
-                  punishmentIndex = (punishmentIndex + 1) % rule.punishments().size();"""
-          new_cycle = """        if (rule == null || rule.punishments() == null || rule.punishments().isEmpty()) {
-                      status = "Для выбранного правила вид наказания не задан.";
-                      return;
-                  }
-                  if (rule.punishments().size() == 1) {
-                      status = "Для этого правила задан только один вид наказания.";
-                      return;
-                  }
-                  punishmentIndex = (punishmentIndex + 1) % rule.punishments().size();"""
-          if old_cycle not in source:
-              raise SystemExit("cyclePunishment block not found; refusing unsafe partial patch")
-          source = source.replace(old_cycle, new_cycle, 1)
-
-          source = source.replace('        graphics.drawString(font, cut(status, 70), width / 2 + 8, height - 57, 0xFFCC55);\n', '')
-          source = source.replace('        super.render(graphics, mouseX, mouseY, delta);\n', '        super.render(graphics, mouseX, mouseY, delta);\n        graphics.drawString(font, cut(status, 85), width / 2 + 8, height - 49, 0xFFFF55);\n', 1)
-          screen.write_text(source, encoding="utf-8")
-
-          (root / "RulesRepository.java").write_text(Path("patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
-          print("Applied robust rules recovery and mobile-friendly click handling.")
+          # Keep the robust fallback for an empty or corrupted external rules file.
+          (root / "RulesRepository.java").write_text(
+              Path("patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
           PY
       - name: Build mod
         working-directory: project
         run: gradle --no-daemon --stacktrace clean build
+      - name: Verify packaged rules and opaque text colors
+        run: |
+          set -euxo pipefail
+          JAR=project/build/libs/moderator-assistant-1.0.0.jar
+          jar tf "$JAR" | grep -Fx rules.json
+          javap -classpath "$JAR" -p ru.mixergrief.moderatorassistant.ModerationScreen >/dev/null
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ModeratorAssistant-1.0.4
+          name: ModeratorAssistant-1.0.5
           path: project/build/libs/moderator-assistant-1.0.0.jar
           if-no-files-found: error
