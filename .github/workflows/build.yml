@@ -32,6 +32,13 @@ jobs:
           unzip -q ModeratorAssistant-GitHub-ready.zip -d project
           test -f project/build.gradle
           test -f project/settings.gradle
+          # Fabric Loom adds a remapped-mod repository to the project.
+          # Allow project repositories so Gradle does not reject Loom's repository.
+          sed -i 's/RepositoriesMode\.PREFER_SETTINGS/RepositoriesMode.PREFER_PROJECT/g' project/settings.gradle
+          if grep -q 'RepositoriesMode.PREFER_SETTINGS' project/settings.gradle; then
+            echo "Could not update Gradle repositories mode"
+            exit 1
+          fi
 
       - name: Build mod
         working-directory: project
