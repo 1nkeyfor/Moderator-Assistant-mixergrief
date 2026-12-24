@@ -276,14 +276,32 @@ jobs:
           }
           """.lstrip())
 
-          # Permit manual entries, but keep the preview/confirmation step mandatory.
+          # Permit manual entries, but keep preview/confirmation mandatory.
           source = screen.read_text(encoding="utf-8")
-          source = source.replace(
-              'if (p.manual() || !p.hasRange() || (!p.isBan() && !p.isMute())) {\\n            status = "Для этого пункта нужно ручное решение администрации. Команда не отправлена.";\\n            return;\\n        }',
-              'if (!p.isBan() && !p.isMute() && !p.isBanIp()) {\\n            status = "Для этого пункта нет поддерживаемого типа наказания.";\\n            return;\\n        }')
-          source = source.replace(
-              'String duration = DurationFormatter.format(selectedSeconds);\\n        String command = (p.isBan() ? "ban " : "tempmute ") + nick + " " + duration + " " + reason;\\n        Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick,\\n                p.isBan() ? "BAN" : "MUTE", rule.id(), duration, reason, command));',
-              'String duration = p.isBanIp() ? "навсегда" : (p.hasRange() ? DurationFormatter.format(selectedSeconds) : "по решению администрации");\\n        String command = p.isBanIp() ? "banip " + nick + " " + reason : (p.isBan() ? "ban " : "tempmute ") + nick + (p.hasRange() ? " " + duration : "") + " " + reason;\\n        String type = p.isBanIp() ? "IP-БАН" : (p.isBan() ? "BAN" : "MUTE");\\n        Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick, type, rule.id(), duration, reason, command));')
+          old_manual = """        if (p.manual() || !p.hasRange() || (!p.isBan() && !p.isMute())) {
+                      status = "Для этого пункта нужно ручное решение администрации. Команда не отправлена.";
+                      return;
+                  }"""
+          new_manual = """        if (!p.isBan() && !p.isMute() && !p.isBanIp()) {
+                      status = "Для этого пункта нет поддерживаемого типа наказания.";
+                      return;
+                  }"""
+          if old_manual not in source:
+              raise SystemExit("manual punishment guard not found")
+          source = source.replace(old_manual, new_manual, 1)
+          old_command = """        String duration = DurationFormatter.format(selectedSeconds);
+                  String command = (p.isBan() ? "ban " : "tempmute ") + nick + " " + duration + " " + reason;
+                  Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick,
+                          p.isBan() ? "BAN" : "MUTE", rule.id(), duration, reason, command));"""
+          new_command = """        String duration = p.isBanIp() ? "навсегда" : (p.hasRange() ? DurationFormatter.format(selectedSeconds) : "по решению администрации");
+                  String command = p.isBanIp() ? "banip " + nick + " " + reason : (p.isBan() ? "ban " : "tempmute ") + nick + (p.hasRange() ? " " + duration : "") + " " + reason;
+                  String type = p.isBanIp() ? "IP-БАН" : (p.isBan() ? "BAN" : "MUTE");
+                  Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick, type, rule.id(), duration, reason, command));"""
+          if old_command not in source:
+              raise SystemExit("punishment command builder not found")
+          source = source.replace(old_command, new_command, 1)
+          source = source.replace('(p.isBan() ? "БАН" : "МУТ")',
+                                  '(p.isBanIp() ? "IP-БАН" : (p.isBan() ? "БАН" : "МУТ"))')
           screen.write_text(source, encoding="utf-8")
 
           formatter = root / "DurationFormatter.java"
