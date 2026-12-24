@@ -48,6 +48,8 @@ jobs:
               path.write_text(source, encoding="utf-8")
               print(f"Patched {name}: removed per-screen blur call")
           PY
+          cp ../patches/RulesRepository.java src/main/java/ru/mixergrief/moderatorassistant/RulesRepository.java
+          echo "Patched RulesRepository: recover missing/empty rules.json from bundled defaults"
 
       - name: Build mod
         working-directory: project
