@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir project
-          unzip -q ModeratorAssistant-GitHub-ready.zip -d project
+          unzip -q build-tools/project-source.zip -d project
           sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
           python3 - <<'PY'
           from pathlib import Path
@@ -440,7 +440,7 @@ jobs:
 
           # Ensure rule repository fallback remains active.
           (root / "RulesRepository.java").write_text(
-              Path("patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
+              Path("build-tools/patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
           PY
       - name: Build mod
         working-directory: project
