@@ -23,7 +23,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
-      - name: Extract project and fix text alpha
+      - name: Extract project and patch moderation controls
         shell: bash
         run: |
           set -euxo pipefail
@@ -32,47 +32,248 @@ jobs:
           sed -i 's/FAIL_ON_PROJECT_REPOS/PREFER_PROJECT/g; s/PREFER_SETTINGS/PREFER_PROJECT/g' project/settings.gradle
           python3 - <<'PY'
           from pathlib import Path
-          import re
+          import re, json
+
           root = Path("project/src/main/java/ru/mixergrief/moderatorassistant")
           for path in root.glob("*.java"):
               source = path.read_text(encoding="utf-8")
-              # GuiGraphics text colors must include an opaque alpha byte (ARGB).
-              # Older RGB literals such as 0xFFFFFF were rendered fully transparent.
               source, count = re.subn(r'(?<![0-9A-Fa-f])0x([0-9A-Fa-f]{6})(?![0-9A-Fa-f])',
                                       lambda m: "0xFF" + m.group(1), source)
-              if count:
-                  path.write_text(source, encoding="utf-8")
-                  print(f"Fixed {count} text/color literals in {path.name}")
-              # Replace blur calls to avoid the previously observed double-blur crash.
-              source = path.read_text(encoding="utf-8")
               source = source.replace("renderBackground(graphics, mouseX, mouseY, delta);",
                                       "graphics.fill(0, 0, width, height, 0xC0101018);")
               path.write_text(source, encoding="utf-8")
-          # Keep the robust fallback for an empty or corrupted external rules file.
+              if count: print(f"Kept opaque GUI colors in {path.name}")
+
+          # Full numbered rule index from the current official project rules.
+          resources = Path("project/src/main/resources")
+          candidates = list(resources.rglob("rules.json"))
+          if not candidates:
+              raise SystemExit("rules.json resource not found")
+          rules_file = candidates[0]
+          rules = json.loads(rules_file.read_text(encoding="utf-8"))
+          by_id = {r["id"]: r for r in rules}
+
+          def add_rule(rule_id, title, description, punishments=None, short=None):
+              by_id[rule_id] = {
+                  "id": rule_id, "title": title,
+                  "shortReason": short or title,
+                  "description": description,
+                  "punishments": punishments or []
+              }
+
+          def ban(days_min=None, days_max=None, manual=False, note=""):
+              return {"type":"BAN", "minSeconds":int(days_min or 0)*86400,
+                      "maxSeconds":int(days_max or 0)*86400,
+                      "manual":manual, "note":note}
+          def mute(minutes_min=None, minutes_max=None, manual=False, note=""):
+              return {"type":"MUTE", "minSeconds":int(minutes_min or 0)*60,
+                      "maxSeconds":int(minutes_max or 0)*60,
+                      "manual":manual, "note":note}
+
+          # Main principles: visible in search, but not independently actionable.
+          principles = [
+            ("1.1","Незнание правил","Незнание правил не освобождает от ответственности."),
+            ("1.2","Ответственность за аккаунт","Владелец отвечает за действия со своего аккаунта."),
+            ("1.3","Суммирование наказаний","Наказания за разные нарушения могут суммироваться."),
+            ("1.4","Диапазоны наказаний","Окончательный срок в пределах диапазона определяется с учётом тяжести и обстоятельств."),
+            ("1.5","Изменение правил","Администрация может обновлять правила."),
+            ("1.6","Решения администрации","Администрация может не раскрывать причины отдельных решений."),
+            ("1.7","Шутки и нарушения","Шуточная форма не отменяет нарушение, если смысл запрещён."),
+            ("1.8","Спорные ситуации","Окончательное решение остаётся за администрацией."),
+            ("1.9","Иные вредные действия","Вред проекту или игрокам может повлечь решение администрации."),
+            ("1.10","Платные услуги","Условия возврата определяются правилами проекта."),
+            ("1.11","Утрата ресурсов","Компенсация утраченного имущества не гарантируется."),
+            ("1.12","Обжалование","Обжалование проводится установленным проектом способом."),
+            ("1.13","Платформы проекта","Правила действуют в игровых чатах, сообщениях и официальных сообществах."),
+            ("1.14","Особо грубые нарушения","Бессрочная, IP-блокировка и чёрный список — только решение старшей администрации."),
+            ("1.15","Полномочия руководства","Руководство может принимать отдельные решения по наказаниям.")
+          ]
+          for rid,title,desc in principles: add_rule(rid,title,desc)
+
+          # Additional actionable rules omitted by the earlier partial database.
+          extras = [
+            ("4.1","Некорректный никнейм","Ник не должен содержать мат, оскорбления, названия читов, политический или экстремистский смысл, имитацию персонала и иные нарушения.",[ban(manual=True,note="Бессрочная блокировка аккаунта — только ручное решение.")]),
+            ("4.2","Некорректное использование /nick","Использование /nick не освобождает от ответственности.",[ban(0,4,True,"Бан до 4 дней либо иное наказание по решению администрации.")]),
+            ("4.3","Запрещённые названия","Запрещены нарушения в названиях кланов, предметов, варпов, регионов и объявлений.",[ban(1,20,False,"Помимо бана требуется удалить или переименовать объект.")]),
+            ("5.1","Разрешённые модификации","Разрешены модификации, не дающие преимущества и не нарушающие честность игры.",[]),
+            ("5.2","Разрешённые категории модов","Косметические, графические и HUD-модификации без скрытой информации и автоматизации.",[]),
+            ("5.3","Запрещённые функции модификаций","Запрещены моды, дающие преимущество, скрытую информацию, автоматизацию или обход ограничений.",[ban(25,25,False,"Наказание по пункту 3.1.")]),
+            ("5.4","Список запрещённых модификаций","Использование модификаций из запрещённого списка.",[ban(25,25,False,"Наказание по пункту 3.1.")]),
+            ("5.5","Неуказанные модификации","Допустимость модификаций, отсутствующих в списках, определяет администрация.",[ban(25,25,True,"Сначала требуется решение администрации; при квалификации по 3.1 — наказание по 3.1.")]),
+            ("5.6","Иные запрещённые клиенты","Иные клиенты и моды, запрещённые администрацией.",[ban(25,25,False,"Наказание по пункту 3.1.")]),
+            ("6.1","Требования проверяющего","Игрок обязан выполнять требования проверяющего в рамках проверки.",[]),
+            ("6.2","Цель проверки","Проверка проводится для выявления запрещённого ПО и следов его использования.",[]),
+            ("6.3","Обязанности при проверке","Игрок обязан отвечать, не удалять файлы и не препятствовать проверке.",[]),
+            ("6.4","Препятствование проверке","Запрещено затягивать проверку, мешать удалённому доступу и удалять следы.",[]),
+            ("6.5","Инструменты проверки","Для проверки могут использоваться необходимые инструменты анализа и удалённого доступа.",[]),
+            ("6.6","Технические проблемы при проверке","О проблемах с интернетом, устройством или доступом нужно сразу сообщить проверяющему.",[]),
+            ("6.7","Отказ от проверки","Отказ, игнор или выход с сервера приравниваются к использованию запрещённого ПО.",[ban(25,25,False,"Квалификация по пункту 3.1.")]),
+            ("7.1","Платные услуги","Покупки являются добровольной поддержкой проекта.",[]),
+            ("7.2","Возврат средств","Возврат средств не производится, если администрация не решила иначе.",[]),
+            ("7.3","Привилегии и правила","Покупка привилегии не освобождает от соблюдения правил.",[]),
+            ("7.4","Ограничение аккаунта","При нарушениях доступ к аккаунту может быть ограничен.",[]),
+            ("7.5","Ответственность за доступ","Игрок отвечает за передачу данных третьим лицам.",[]),
+            ("7.6","Передача аккаунта с услугами","Передача, продажа или обмен аккаунта с услугами запрещены.",[ban(manual=True,note="Бессрочная блокировка и возможное обнуление — ручное решение.")]),
+            ("8.1","Безопасность аккаунта","Игрок отвечает за сохранность аккаунта.",[]),
+            ("8.2","Передача аккаунта","Передача аккаунта третьим лицам запрещена.",[ban(manual=True,note="Свериться с пунктом 7.6; ручное решение.")]),
+            ("8.3","Действия с аккаунта","Действия с аккаунта считаются действиями его владельца.",[]),
+            ("8.4","Утрата имущества","Компенсация утраченного имущества не гарантируется в перечисленных случаях.",[]),
+            ("8.5","Рекомендации по защите","Рекомендуется защищать данные аккаунта и избегать подозрительных программ и ссылок.",[]),
+            ("9.1","Ложные репорты","Запрещены ложные репорты и массовое злоупотребление жалобами.",[mute(60,0,True,"Ограничение репортов; команда /tempmute не подходит.")]),
+            ("9.2","Злоупотребление репортами","Запрещено использовать репорты для мести, давления или личной выгоды.",[ban(1,14,False)]),
+            ("9.3","Содержание репорта","Текст репорта не должен нарушать правила проекта.",[ban(manual=True,note="Применяется соответствующий пункт правил.")]),
+            ("9.4","Рассмотрение репортов","Каждый репорт рассматривается вручную.",[]),
+            ("9.5","Злоупотребление системой жалоб","Злоупотребление системой репортов может привести к наказанию.",[ban(manual=True,note="Вид и срок определяются администрацией.")]),
+            ("10.1","Платформы под модерацией","Модерация охватывает игровые серверы, официальный Discord и сообщества проекта.",[]),
+            ("10.2","Личные сообщения","Личные сообщения обычно не модерируются, кроме перечисленных грубых нарушений.",[]),
+            ("10.3","Доказательства нарушений","Материалы с модерируемых платформ могут использоваться как доказательства.",[]),
+            ("11","Термины","Справочный раздел с определениями терминов проекта.",[]),
+            ("12","Итоговое положение","Администрация определяет тяжесть нарушения и дополнительные меры в рамках правил.",[ban(manual=True,note="Только решение администрации; автоматическая команда недоступна.")])
+          ]
+          for rid,title,desc,punishments in extras:
+              add_rule(rid,title,desc,punishments)
+
+          # Ensure stable numeric order and preserve the current official 2.x/3.x entries.
+          def sort_key(rule):
+              return tuple(int(part) if part.isdigit() else 0 for part in rule["id"].split("."))
+          rules = sorted(by_id.values(), key=sort_key)
+          rules_file.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(f"Prepared complete rule index: {len(rules)} entries at {rules_file}")
+
+          # Replace duration controls with bounded numeric presets and disable punishment
+          # switching when the selected rule has only one allowed punishment.
+          screen = root / "ModerationScreen.java"
+          source = screen.read_text(encoding="utf-8")
+          source = source.replace("    private Button durationButton;\n",
+                                  "    private Button durationButton;\n    private Button minusDurationButton;\n    private Button plusDurationButton;\n")
+          source = source.replace('Button.builder(Component.literal("− срок"), b -> adjustDuration(-1))',
+                                  'Button.builder(Component.literal("− срок"), b -> adjustDuration(-1))')
+          source = source.replace('        addRenderableWidget(Button.builder(Component.literal("− срок"), b -> adjustDuration(-1))\n                .bounds(width / 2 + 8, 174, 98, 20).build());',
+                                  '        minusDurationButton = addRenderableWidget(Button.builder(Component.literal("− срок"), b -> adjustDuration(-1))\n                .bounds(width / 2 + 8, 174, 98, 20).build());')
+          source = source.replace('        addRenderableWidget(Button.builder(Component.literal("+ срок"), b -> adjustDuration(1))\n                .bounds(width / 2 + 118, 174, 98, 20).build());',
+                                  '        plusDurationButton = addRenderableWidget(Button.builder(Component.literal("+ срок"), b -> adjustDuration(1))\n                .bounds(width / 2 + 118, 174, 98, 20).build());')
+          source = source.replace('durationButton = addRenderableWidget(Button.builder(Component.literal("Срок: —"), b -> {})',
+                                  'durationButton = addRenderableWidget(Button.builder(Component.literal("Срок: —"), b -> adjustDuration(1))')
+          old_reset = """    private void resetDuration() {
+                  Punishment p = currentPunishment();
+                  selectedSeconds = p != null && p.hasRange() ? p.minSeconds() : 0;
+              }"""
+          new_reset = """    private List<Long> durationOptions = List.of();
+              private int durationIndex = 0;
+
+              private void resetDuration() {
+                  Punishment p = currentPunishment();
+                  durationOptions = p == null ? List.of() : DurationFormatter.options(p);
+                  durationIndex = 0;
+                  selectedSeconds = durationOptions.isEmpty() ? 0 : durationOptions.get(0);
+              }"""
+          if old_reset not in source: raise SystemExit("resetDuration block not found")
+          source = source.replace(old_reset, new_reset, 1)
+          old_adjust = """    private void adjustDuration(int direction) {
+                  Punishment p = currentPunishment();
+                  if (p == null || !p.hasRange()) return;
+                  long step = DurationFormatter.stepFor(p);
+                  selectedSeconds = Math.max(p.minSeconds(), Math.min(p.maxSeconds(), selectedSeconds + direction * step));
+                  updateButtons();
+              }"""
+          new_adjust = """    private void adjustDuration(int direction) {
+                  if (durationOptions.isEmpty()) return;
+                  durationIndex = Math.floorMod(durationIndex + direction, durationOptions.size());
+                  selectedSeconds = durationOptions.get(durationIndex);
+                  updateButtons();
+              }"""
+          if old_adjust not in source: raise SystemExit("adjustDuration block not found")
+          source = source.replace(old_adjust, new_adjust, 1)
+          old_update = """    private void updateButtons() {
+                  Punishment p = currentPunishment();
+                  if (punishmentButton != null) {
+                      if (p == null) punishmentButton.setMessage(Component.literal("Вид наказания: недоступен"));
+                      else punishmentButton.setMessage(Component.literal("Вид: " + (p.isBan() ? "БАН" : "МУТ") + " (нажми, чтобы сменить)"));
+                  }
+                  if (durationButton != null) {
+                      durationButton.setMessage(Component.literal(p == null || !p.hasRange()
+                              ? "Срок: требуется ручное решение"
+                              : "Срок: " + DurationFormatter.format(selectedSeconds)));
+                  }
+              }"""
+          new_update = """    private void updateButtons() {
+                  RuleEntry rule = currentRule();
+                  Punishment p = currentPunishment();
+                  int availableTypes = rule == null || rule.punishments() == null ? 0 : rule.punishments().size();
+                  if (punishmentButton != null) {
+                      punishmentButton.active = availableTypes > 1;
+                      if (p == null) punishmentButton.setMessage(Component.literal("Вид: не задан"));
+                      else punishmentButton.setMessage(Component.literal("Вид: " + (p.isBan() ? "БАН" : "МУТ")
+                              + (availableTypes > 1 ? " · сменить" : " · единственный")));
+                  }
+                  boolean canChooseDuration = durationOptions.size() > 1;
+                  if (minusDurationButton != null) minusDurationButton.active = canChooseDuration;
+                  if (plusDurationButton != null) plusDurationButton.active = canChooseDuration;
+                  if (durationButton != null) {
+                      durationButton.active = canChooseDuration;
+                      durationButton.setMessage(Component.literal(p == null || !p.hasRange()
+                              ? "Срок: ручное решение"
+                              : "Срок: " + DurationFormatter.format(selectedSeconds) + (canChooseDuration ? " · выбрать" : "")));
+                  }
+              }"""
+          if old_update not in source: raise SystemExit("updateButtons block not found")
+          source = source.replace(old_update, new_update, 1)
+          screen.write_text(source, encoding="utf-8")
+
+          formatter = root / "DurationFormatter.java"
+          formatter.write_text("""package ru.mixergrief.moderatorassistant;
+
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.TreeSet;
+
+          public final class DurationFormatter {
+              private DurationFormatter() {}
+
+              public static String format(long seconds) {
+                  if (seconds <= 0) return "0s";
+                  if (seconds % 86400 == 0) return (seconds / 86400) + "d";
+                  if (seconds % 3600 == 0) return (seconds / 3600) + "h";
+                  if (seconds % 60 == 0) return (seconds / 60) + "m";
+                  return seconds + "s";
+              }
+
+              public static List<Long> options(Punishment punishment) {
+                  if (punishment == null || !punishment.hasRange()) return List.of();
+                  long min = punishment.minSeconds();
+                  long max = punishment.maxSeconds();
+                  TreeSet<Long> values = new TreeSet<>();
+                  long[] presets = {
+                      10L*60, 30L*60, 60L*60, 90L*60, 120L*60, 180L*60,
+                      240L*60, 360L*60, 480L*60, 720L*60,
+                      1L*86400, 2L*86400, 3L*86400, 5L*86400, 7L*86400,
+                      10L*86400, 14L*86400, 20L*86400, 25L*86400, 30L*86400
+                  };
+                  for (long value : presets) if (value >= min && value <= max) values.add(value);
+                  values.add(min);
+                  values.add(max);
+                  return List.copyOf(new ArrayList<>(values));
+              }
+          }
+          """.replace(/^          /gm, ""))
+
+          # Ensure rule repository fallback remains active.
           (root / "RulesRepository.java").write_text(
               Path("patches/RulesRepository.java").read_text(encoding="utf-8"), encoding="utf-8")
           PY
-      - name: Dump source for punishment UI review
-        run: |
-                    echo "===== SOURCE DUMP ====="
-                    for f in project/src/main/java/ru/mixergrief/moderatorassistant/*.java; do
-                      echo "===== $(basename "$f") ====="
-                      cat "$f"
-                    done
-                    echo "===== RULES JSON ====="
-                    find project/src/main/resources -name rules.json -exec cat {} \;
       - name: Build mod
         working-directory: project
         run: gradle --no-daemon --stacktrace clean build
-      - name: Verify packaged rules and opaque text colors
+      - name: Verify packaged rules and classes
         run: |
           set -euxo pipefail
           JAR=project/build/libs/moderator-assistant-1.0.0.jar
           jar tf "$JAR" | grep -Fx rules.json
           javap -classpath "$JAR" -p ru.mixergrief.moderatorassistant.ModerationScreen >/dev/null
+          unzip -p "$JAR" rules.json | grep -q '"id": "10.3"'
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: ModeratorAssistant-1.0.5
+          name: ModeratorAssistant-1.0.6
           path: project/build/libs/moderator-assistant-1.0.0.jar
           if-no-files-found: error
