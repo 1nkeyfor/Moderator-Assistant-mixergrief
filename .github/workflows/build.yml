@@ -220,6 +220,72 @@ jobs:
           source = source.replace(old_update, new_update, 1)
           screen.write_text(source, encoding="utf-8")
 
+          # Replace verbose rule titles in command reasons with short, actionable labels.
+          short_reasons = {
+            "2.1":"Флуд", "2.2":"Оскорбления", "2.3":"Оскорбление администрации",
+            "2.4":"Оскорбление родных", "2.5":"Угрозы", "2.6":"Реклама",
+            "2.7":"Контент 18+", "2.8":"Запрещённый контент", "2.9":"Обман",
+            "2.10":"Попрошайничество", "2.11":"Вмешательство в наказание",
+            "2.12":"Обход мута", "3.1":"Читы", "3.2":"Помощь читеру",
+            "3.3":"Распространение читов", "3.4":"Отказ от проверки",
+            "3.5":"Признание в читах", "3.6":"Помеха проверке",
+            "3.7":"Сокрытие читов", "3.8":"Багоюз", "3.9":"Дюп",
+            "3.10":"Лаг-машина", "3.11":"Вред проекту", "3.12":"Обход бана",
+            "3.13":"Имитация персонала", "3.14":"Торговля аккаунтами",
+            "3.15":"Взлом аккаунта", "3.16":"RMT", "3.17":"Азартные игры",
+            "3.18":"Разглашение данных", "3.19":"Помеха медиа",
+            "3.20":"Тиммерство", "3.22":"Затягивание дуэли",
+            "3.23":"Абьюз /god", "3.24":"Абьюз правил",
+            "4.1":"Некорректный ник", "4.2":"Абьюз /nick",
+            "4.3":"Запрещённое название", "5.3":"Запрещённый мод",
+            "5.4":"Запрещённый клиент", "5.5":"Неизвестный мод",
+            "5.6":"Запрещённый клиент", "6.4":"Помеха проверке",
+            "6.7":"Отказ от проверки", "7.6":"Торговля аккаунтом",
+            "8.2":"Передача аккаунта", "9.1":"Ложный репорт",
+            "9.2":"Абьюз репортов", "9.3":"Нарушение в репорте",
+            "9.5":"Абьюз жалоб", "12":"Решение администрации"
+          }
+          for rule in rules:
+              if rule["id"] in short_reasons:
+                  rule["shortReason"] = short_reasons[rule["id"]]
+
+          # Where the rule explicitly mentions an IP block, expose a dedicated /banip action.
+          ip_rule_ids = {"2.5", "3.3", "3.8", "3.9", "3.11", "3.12", "3.14", "3.15", "3.18"}
+          for rule in rules:
+              if rule["id"] in ip_rule_ids:
+                  punishments = rule.setdefault("punishments", [])
+                  if not any(p.get("type") == "BANIP" for p in punishments):
+                      punishments.append({
+                          "type":"BANIP", "minSeconds":0, "maxSeconds":0,
+                          "manual":True, "note":"IP-блокировка по решению старшей администрации. Команда /banip."
+                      })
+          rules_file.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+
+          # Manual decisions may still be issued by the moderator; duration is selectable
+          # when a numeric range exists. Permanent /banip has no duration argument.
+          punishment_file = root / "Punishment.java"
+          punishment_file.write_text("""package ru.mixergrief.moderatorassistant;
+
+          public record Punishment(String type, long minSeconds, long maxSeconds, boolean manual, String note) {
+              public boolean isBan() { return "BAN".equalsIgnoreCase(type); }
+              public boolean isMute() { return "MUTE".equalsIgnoreCase(type); }
+              public boolean isBanIp() { return "BANIP".equalsIgnoreCase(type) || "IPBAN".equalsIgnoreCase(type); }
+              public boolean hasRange() {
+                  return !isBanIp() && minSeconds > 0 && (maxSeconds == 0 || maxSeconds >= minSeconds);
+              }
+          }
+          """.lstrip())
+
+          # Permit manual entries, but keep the preview/confirmation step mandatory.
+          source = screen.read_text(encoding="utf-8")
+          source = source.replace(
+              'if (p.manual() || !p.hasRange() || (!p.isBan() && !p.isMute())) {\\n            status = "Для этого пункта нужно ручное решение администрации. Команда не отправлена.";\\n            return;\\n        }',
+              'if (!p.isBan() && !p.isMute() && !p.isBanIp()) {\\n            status = "Для этого пункта нет поддерживаемого типа наказания.";\\n            return;\\n        }')
+          source = source.replace(
+              'String duration = DurationFormatter.format(selectedSeconds);\\n        String command = (p.isBan() ? "ban " : "tempmute ") + nick + " " + duration + " " + reason;\\n        Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick,\\n                p.isBan() ? "BAN" : "MUTE", rule.id(), duration, reason, command));',
+              'String duration = p.isBanIp() ? "навсегда" : (p.hasRange() ? DurationFormatter.format(selectedSeconds) : "по решению администрации");\\n        String command = p.isBanIp() ? "banip " + nick + " " + reason : (p.isBan() ? "ban " : "tempmute ") + nick + (p.hasRange() ? " " + duration : "") + " " + reason;\\n        String type = p.isBanIp() ? "IP-БАН" : (p.isBan() ? "BAN" : "MUTE");\\n        Minecraft.getInstance().setScreen(new ConfirmPunishmentScreen(this, nick, type, rule.id(), duration, reason, command));')
+          screen.write_text(source, encoding="utf-8")
+
           formatter = root / "DurationFormatter.java"
           formatter.write_text("""package ru.mixergrief.moderatorassistant;
 
