@@ -1,8 +1,12 @@
-# Build tools
+# Инструменты сборки
 
-Files used by the GitHub Actions build workflow.
+В этой папке находятся файлы, которые используются GitHub Actions для автоматической сборки мода.
 
-- `project-source.zip` — Gradle/Fabric project source archive.
-- `patches/RulesRepository.java` — replacement rule repository copied into the extracted source before compilation.
+## Содержимое
 
-The workflow references these paths directly. Keep them in sync if you rename or replace either file.
+- `project-source.zip` — архив с исходным Gradle-проектом на Fabric.
+- `patches/RulesRepository.java` — файл с обновлённым репозиторием правил. Перед компиляцией он копируется в распакованный исходный проект с заменой соответствующего файла.
+
+## Важно
+
+Пути к этим файлам указаны в workflow сборки. Если вы переименуете, переместите или замените один из файлов, не забудьте также обновить соответствующие пути и действия в настройках workflow.
