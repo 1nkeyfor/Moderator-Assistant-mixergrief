@@ -569,7 +569,7 @@ jobs:
                   if item.filename == "fabric.mod.json":
                       metadata = json.loads(data)
                       metadata["version"] = "1.0.1"
-                      data = (json.dumps(metadata, ensure_ascii=False, indent=2) + "\\n").encode("utf-8")
+                      data = (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
                   target.writestr(item, data)
           temp_jar.replace(new_jar)
           old_jar.unlink()
