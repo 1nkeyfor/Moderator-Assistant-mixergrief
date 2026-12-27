@@ -270,7 +270,7 @@ jobs:
                   if not any(p.get("type") == "BANIP" for p in punishments):
                       punishments.append({
                           "type":"BANIP", "minSeconds":0, "maxSeconds":0,
-                          "manual":True, "note":"IP-блокировка по решению старшей администрации. Команда /banip."
+                          "manual":False, "note":"Вариант IP-бана. Команда отправляется серверу; наличие прав проверяет сервер."
                       })
 
           # Rule 3.12: expose both 30-day account and IP bans as selectable actions.
@@ -304,7 +304,7 @@ jobs:
               action("MUTE", 3*HOUR, 24*HOUR),
               action("BAN", DAY, 30*DAY, note="Обычный бан для должностей без доступа к /banip; особо грубый случай, срок определяет администрация."),
               action("BAN", manual=True, note="Бессрочная блокировка — только ручное решение старшей администрации."),
-              action("BANIP", manual=True, note="IP-блокировка — только ручное решение старшей администрации.")
+              action("BANIP", manual=False, note="Вариант IP-бана; наличие прав проверяет сервер.")
           ])
           set_actions("2.6", [
               action("MUTE", 12*HOUR, 24*HOUR),
@@ -315,18 +315,18 @@ jobs:
           set_actions("3.1", [
               action("BAN", 25*DAY, 25*DAY, note="Основное наказание: 25 дней."),
               action("BAN", manual=True, note="Повторное или особо грубое нарушение: от 25 дней до бессрочной блокировки."),
-              action("BANIP", manual=True, note="Только при повторном или особо грубом нарушении; решение старшей администрации.")
+              action("BANIP", manual=False, note="Вариант IP-бана; наличие прав проверяет сервер.")
           ])
           set_actions("3.3", [
               action("BAN", 30*DAY, 30*DAY, note="Обычный бан на 30 дней — вариант для должностей без доступа к /banip и бессрочному бану."),
               action("BAN", manual=True, note="Бессрочный бан — ручное решение старшей администрации."),
-              action("BANIP", manual=True, note="Бессрочный IP-бан — ручное решение старшей администрации.")
+              action("BANIP", manual=False, note="Вариант IP-бана; наличие прав проверяет сервер.")
           ])
           for rule_id in ("3.8", "3.9", "3.11"):
               set_actions(rule_id, [
                   action("BAN", DAY, 30*DAY, note="От 1 дня; бессрочный вариант — отдельное ручное решение."),
                   action("BAN", manual=True, note="Бессрочная блокировка — ручное решение."),
-                  action("BANIP", manual=True, note="Бессрочная IP-блокировка — ручное решение старшей администрации.")
+                  action("BANIP", manual=False, note="Вариант IP-бана; наличие прав проверяет сервер.")
               ])
           set_actions("3.10", [
               action("BAN", 15*DAY, 30*DAY, note="От 15 дней; бессрочный вариант — отдельное ручное решение."),
@@ -345,7 +345,7 @@ jobs:
           ])
           set_actions("3.15", [
               action("BAN", 30*DAY, 30*DAY, note="Обычный бан на 30 дней — доступная альтернатива для должностей без права /banip."),
-              action("BANIP", manual=True, note="Бессрочный IP-бан — только решение Высшей Администрации.")
+              action("BANIP", manual=False, note="Вариант IP-бана; наличие прав проверяет сервер.")
           ])
           set_actions("3.16", [
               action("BAN", 7*DAY, 30*DAY, note="От 7 дней; бессрочный вариант — отдельное ручное решение."),
@@ -393,7 +393,7 @@ jobs:
           }
           """.lstrip())
 
-          # Permit manual entries, but keep preview/confirmation mandatory.
+          # Allow selectable BANIP options without client-side permission checks; the server decides whether the command is permitted.
           source = screen.read_text(encoding="utf-8")
           if "rule.punishmentReason()" not in source:
               raise SystemExit("moderator reason builder not found")
@@ -595,6 +595,8 @@ jobs:
           assert not any(p["type"] == "BANIP" for p in actions("3.14")), "3.14 must not offer IP-ban"
           assert {p["type"] for p in actions("3.15")} == {"BAN", "BANIP"}, "3.15 must offer regular and IP-ban options"
           assert {p["type"] for p in actions("3.12")} == {"BAN", "BANIP"}, "3.12 must offer both configured 30-day options"
+          for rule_id in ("2.5", "3.1", "3.3", "3.8", "3.9", "3.11", "3.12", "3.15", "3.18"):
+              assert any(p["type"] == "BANIP" for p in actions(rule_id)), f"{rule_id} must expose selectable BANIP"
           for rule in rules:
               if any(p["type"] == "BANIP" for p in actions(rule["id"])):
                   assert any(p["type"] == "BAN" for p in actions(rule["id"])), f"{rule['id']} has IP-ban but no regular-ban alternative"
