@@ -554,6 +554,25 @@ jobs:
           jar tf "$JAR" | grep -Fx rules.json
           javap -classpath "$JAR" -p ru.mixergrief.moderatorassistant.ModerationScreen >/dev/null
           unzip -p "$JAR" rules.json | grep -q '"id": "10.3"'
+          python3 - <<'PY'
+          import json, zipfile
+          jar = "project/build/libs/moderator-assistant-1.0.0.jar"
+          with zipfile.ZipFile(jar) as archive:
+              rules = json.loads(archive.read("rules.json"))
+          by_id = {r["id"]: r for r in rules}
+          def actions(rule_id):
+              return by_id[rule_id].get("punishments", [])
+          assert any(p["type"] == "BAN" and p["minSeconds"] == 604800 and p["maxSeconds"] == 604800
+                     for p in actions("2.6")), "2.6 must have a fixed 7-day ban"
+          assert not any(p["type"] == "BANIP" for p in actions("3.14")), "3.14 must not offer IP-ban"
+          assert actions("3.15") and all(p["type"] == "BANIP" for p in actions("3.15")), "3.15 must offer IP-ban only"
+          assert {p["type"] for p in actions("3.12")} == {"BAN", "BANIP"}, "3.12 must offer both configured 30-day options"
+          for rule in rules:
+              for p in rule.get("punishments", []):
+                  if not p.get("manual", False):
+                      assert p["minSeconds"] > 0, f"{rule['id']} has a non-manual punishment with a zero minimum"
+          print("Punishment rules validation passed")
+          PY
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
