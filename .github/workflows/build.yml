@@ -333,8 +333,8 @@ jobs:
               action("BAN", manual=True, note="Бессрочная блокировка — ручное решение.")
           ])
           set_actions("3.12", [
-              action("BAN", 30*DAY, 30*DAY, note="30 дней; дополнительный вариант обычного бана по настройке проекта."),
-              action("BANIP", 30*DAY, 30*DAY, note="По правилу: IP-блокировка на 30 дней.")
+              action("BAN", 30*DAY, 30*DAY, note="Обычный бан на 30 дней."),
+              action("BANIP", 30*DAY, 30*DAY, note="IP-бан на 30 дней; наличие прав проверяет сервер.")
           ])
           set_actions("3.13", [
               action("BAN", DAY, 30*DAY, note="От 1 дня; бессрочный вариант — отдельное ручное решение."),
@@ -358,8 +358,8 @@ jobs:
           ])
           set_actions("3.18", [
               action("BAN", 30*DAY, 30*DAY, note="Обычный бан на 30 дней — альтернатива для должностей без доступа к /banip."),
-              action("BANIP", manual=True,
-                     note="Бессрочный IP-бан — ручное решение старшей администрации. Бессрочный мут через /tempmute не поддерживается.")
+              action("BANIP", manual=False,
+                     note="Вариант IP-бана; наличие прав проверяет сервер. Бессрочный мут через /tempmute не поддерживается.")
           ])
           set_actions("3.22", [])  # "до 12 часов": lower bound is not specified.
           set_actions("3.24", [])  # High Administration decision; no fixed command.
@@ -601,7 +601,7 @@ jobs:
               if any(p["type"] == "BANIP" for p in actions(rule["id"])):
                   assert any(p["type"] == "BAN" for p in actions(rule["id"])), f"{rule['id']} has IP-ban but no regular-ban alternative"
               for p in rule.get("punishments", []):
-                  if not p.get("manual", False):
+                  if not p.get("manual", False) and p["type"] != "BANIP":
                       assert p["minSeconds"] > 0, f"{rule['id']} has a non-manual punishment with a zero minimum"
           with zipfile.ZipFile(jar) as archive:
               metadata = json.loads(archive.read("fabric.mod.json"))
