@@ -43,9 +43,12 @@ public final class RulesRepository {
             String externalError = "";
             try {
                 for (RuleEntry rule : readRules(file)) {
-                    // Rule 2.6 has a fixed 7-day ban; do not let an older local config
-                    // overwrite the corrected punishment data from the bundled rules.
-                    if (!invalidRule(rule) && !"2.6".equals(rule.id())) {
+                    // Keep corrected punishment definitions from the bundled rules.
+                    // Older local configs must not restore invalid actions or durations.
+                    boolean lockedPunishments = rule != null && List.of(
+                            "2.6", "3.1", "3.14", "3.15", "4.2", "8.2", "9.1", "9.3", "9.5", "12"
+                    ).contains(rule.id());
+                    if (!invalidRule(rule) && !lockedPunishments) {
                         merged.put(rule.id(), rule);
                     }
                 }
