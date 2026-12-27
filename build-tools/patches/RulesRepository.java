@@ -43,7 +43,11 @@ public final class RulesRepository {
             String externalError = "";
             try {
                 for (RuleEntry rule : readRules(file)) {
-                    if (!invalidRule(rule)) merged.put(rule.id(), rule);
+                    // Rule 2.6 has a fixed 7-day ban; do not let an older local config
+                    // overwrite the corrected punishment data from the bundled rules.
+                    if (!invalidRule(rule) && !"2.6".equals(rule.id())) {
+                        merged.put(rule.id(), rule);
+                    }
                 }
             } catch (Exception ex) {
                 externalError = message(ex);
