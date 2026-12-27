@@ -137,6 +137,19 @@ jobs:
           def sort_key(rule):
               return tuple(int(part) if part.isdigit() else 0 for part in rule["id"].split("."))
           rules = sorted(by_id.values(), key=sort_key)
+          # Rule 2.6: the account ban must always be exactly 7 days.
+          rule_26 = next((rule for rule in rules if rule["id"] == "2.6"), None)
+          if rule_26 is None:
+              raise SystemExit("rule 2.6 not found")
+          rule_26_bans = [p for p in rule_26.get("punishments", []) if p.get("type") == "BAN"]
+          if not rule_26_bans:
+              raise SystemExit("rule 2.6 BAN punishment not found")
+          for punishment in rule_26_bans:
+              punishment["minSeconds"] = 7 * 86400
+              punishment["maxSeconds"] = 7 * 86400
+              punishment["manual"] = False
+              punishment["note"] = "Фиксированный срок: 7 дней."
+
           rules_file.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           print(f"Prepared complete rule index: {len(rules)} entries at {rules_file}")
 
