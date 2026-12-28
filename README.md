@@ -1,6 +1,6 @@
 # Moderator Assistant — MixerGrief
 
-Мод **Moderator Assistant** создан для помощи команде проекта **MixerGrief** на режиме **«Гриферский» (версия 1.16.5)**.
+Мод **Moderator Assistant** создан для помощи команде проекта **MixerGrief** на режиме **«Гриферский» (версия 1.21.8)**.
 
 ## О моде
 
